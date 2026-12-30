@@ -1,0 +1,44 @@
+name: Validate update manifest
+
+on:
+  push:
+    paths:
+      - "latest.json"
+      - ".github/workflows/validate-manifest.yml"
+  pull_request:
+    paths:
+      - "latest.json"
+      - ".github/workflows/validate-manifest.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate latest.json
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const m = JSON.parse(fs.readFileSync('latest.json', 'utf8'));
+          const semver = /^\d+\.\d+\.\d+$/;
+          if (m.schemaVersion !== 1) throw new Error('schemaVersion must be 1');
+          if (m.product !== 'CINÉROOM STUDIO') throw new Error('Unexpected product');
+          if (m.channel !== 'stable') throw new Error('Unexpected channel');
+          if (!semver.test(m.version || '')) throw new Error('Invalid version');
+          if (!['pending', 'published'].includes(m.releaseState)) throw new Error('Invalid releaseState');
+          if (m.releaseState === 'published') {
+            if (!/^https:\/\/github\.com\/samybecker73-ops\/CIN-ROOM-UPDATES\/releases\/download\//.test(m.downloadUrl || '')) {
+              throw new Error('Published release must use a public GitHub Release URL');
+            }
+            if (!/^[a-f0-9]{64}$/i.test(m.sha256 || '')) throw new Error('Published release requires SHA-256');
+            if (!Number.isSafeInteger(m.sizeBytes) || m.sizeBytes <= 0) throw new Error('Published release requires sizeBytes');
+            if (!m.publishedAt) throw new Error('Published release requires publishedAt');
+          }
+          console.log('Manifest valid:', m.releaseState, m.version);
+          NODE
